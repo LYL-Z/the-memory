@@ -1,4 +1,7 @@
-"""Meaningful local retrieval regressions; fixtures contain invented people only."""
+"""Local retrieval regressions; fixture events/records are synthetic.
+
+Two spelling-sensitive names are regression identifiers, not biographical claims.
+"""
 import subprocess
 import tempfile
 import unittest
@@ -98,6 +101,56 @@ class MemoryContextTests(unittest.TestCase):
         self.run_git("add", "家庭/茶.md")
         path.write_bytes(original)
         self.assertEqual(M.integrity(self.root, self.baseline)["result"], "FAIL")
+
+    def add_people(self):
+        self.write("高中/人物/刘弈帆.md", "---\n姓名: 刘弈帆\n昵称: 帆哥\n原图异写: 刘奕帆\naliases:\n  - 弈\n---\n# 刘弈帆\n消歧说明提及刘逸凡，不等于同一个人。\n")
+        self.write("高中/人物/刘逸凡.md", "---\n姓名: 刘逸凡\n---\n# 刘逸凡\n消歧说明提及刘弈帆。\n")
+        self.write("高中/人物/同名甲.md", '---\n姓名: 陈小同\naliases: ["小陈", "陈,同"]\n---\n内部测试材料，不是现实证词。\n')
+        self.write("大学/人物/同名乙.md", "---\n姓名: 陈小同\n昵称: 小陈\n---\n内部测试材料，不是现实证词。\n")
+        self.write("隐私/人物/隐名.md", "---\n姓名: 秘密测试名\n---\n不进入普通索引。\n")
+        self.run_git("add", ".")
+        self.run_git("commit", "-qm", "synthetic declared names")
+        M.build_index(self.root)
+
+    def test_person_does_not_merge_similar_names_or_use_body_mentions(self):
+        self.add_people()
+        for name in ("刘逸凡", "刘弈帆"):
+            result = M.person(self.root, name)
+            self.assertEqual(result["matched_candidate_paths"], 1)
+            self.assertEqual(result["results"][0]["path"], f"高中/人物/{name}.md")
+            self.assertFalse(result["identity_merge_performed"])
+            self.assertNotIn("snippet", result["results"][0])
+        self.assertEqual(M.person(self.root, "刘一凡")["matched_candidate_paths"], 0)
+        self.assertEqual(M.person(self.root, "刘逸")["matched_candidate_paths"], 0)
+
+    def test_person_declared_aliases_have_locations_and_keep_ambiguous_paths(self):
+        self.add_people()
+        for alias in ("帆哥", "刘奕帆", "弈"):
+            result = M.person(self.root, alias)["results"][0]
+            self.assertEqual(result["path"], "高中/人物/刘弈帆.md")
+            self.assertTrue(result["matching_declarations"][0]["line"] > 1)
+        self.assertEqual(M.person(self.root, "陈,同")["matched_candidate_paths"], 1)
+        ambiguous = M.person(self.root, "小陈", limit=1)
+        self.assertTrue(ambiguous["ambiguous_candidate_paths"])
+        self.assertEqual(ambiguous["matched_candidate_paths"], 2)
+        self.assertEqual(ambiguous["returned_candidate_paths"], 1)
+        selected = M.person(self.root, "小陈", selected_path="大学/人物/同名乙.md")
+        self.assertEqual(selected["matched_candidate_paths"], 1)
+        self.assertFalse(selected["identity_merge_performed"])
+
+    def test_person_respects_existing_private_and_stale_index_boundaries(self):
+        self.add_people()
+        self.assertEqual(M.person(self.root, "秘密测试名")["matched_candidate_paths"], 0)
+        for path in ("隐私/人物/隐名.md", "../outside.md"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                M.person(self.root, "秘密测试名", selected_path=path)
+        self.write("高中/人物/刘弈帆.md", "修改后未重建缓存")
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            M.person(self.root, "刘弈帆")
+
+    def test_unclosed_frontmatter_does_not_turn_body_text_into_declared_aliases(self):
+        self.assertEqual(M.declared_person_names("高中/人物/测试页.md", "---\n叙述开始\n昵称: 误认\n"),
+                         [("filename", None, "测试页")])
 
 
 if __name__ == "__main__":

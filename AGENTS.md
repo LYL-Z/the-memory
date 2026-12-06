@@ -4,7 +4,7 @@
 
 ## 最新授权与原始材料保护
 
-PROMETHEUS Ω FINAL 的本次作者授权已覆盖第一至九部及双仓维护，解除旧制度对事实仓一概“永久只读”的限制：可以新增或维护工具、派生索引、目录入口和维护制度。这个授权没有允许改写原始事实。
+当前执行依据是2026-12-06的PROMETHEUS Ω II · GENESIS作者授权，并继承PROMETHEUS Ω FINAL已经完成的成果。授权覆盖第一至九部及双仓维护，可以新增或维护工具、派生索引、目录入口和维护制度；旧制度对事实仓一概“永久只读”的限制已解除。这个授权没有允许改写原始事实。
 
 固定保护基线为 `ef33c98d63b88283e840f5414db154eb9118c4e4`，其中 **890 个原始已跟踪文件的 blob 与路径均须保留**。不要修改、删除、移动或批量格式化这些文件；文本与非文本材料都在保护范围内。新工具与本入口在基线之外单独提交。若发现来源矛盾，另建有出处的校勘记录，不通过覆盖原文消除矛盾。
 
@@ -18,6 +18,8 @@ PROMETHEUS Ω FINAL 的本次作者授权已覆盖第一至九部及双仓维护
 
 现实事实与第一至七部的文学加工保持可追溯关系；第八部的梦境、反事实、未来文明与科学公设不得回写为现实新证词。第九部的研究推论与 AI 新增文章须标明身份和来源，也不自动成为原作者既有观点。历史 AI 草稿只能按明确任务作历史材料使用，不能混入事实证据。
 
+GENESIS要求第八部核心人物以真实姓名和真实人物材料为主要根基。人物在小说中的新职业、爱情、婚姻、权力、子女及人生属于明确反事实，不得加入原始事实页；必要的跨世界对应表放在文学仓或受控创作资产中，并明确标记“文学映射、非事实来源”。普通人物页的可检索性不等于公开许可；新增真名亲密关系叙述如仍有发表权益缺口，保存在作者授权的受控工作区，待人工裁定后再公开。不能由姓名扫描或模型推断自动授予许可。
+
 ## 本地上下文工具
 
 准确用法见 [工具说明](tools/memory-context/README.md)。在仓库根目录运行，依赖仅为 Python 标准库与本地 Git：
@@ -26,12 +28,13 @@ PROMETHEUS Ω FINAL 的本次作者授权已覆盖第一至九部及双仓维护
 python scripts/memory_context.py --help
 python scripts/memory_context.py index
 python scripts/memory_context.py search '茶' --prefix '家庭/' --limit 4
+python scripts/memory_context.py person '刘弈帆'
 python scripts/memory_context.py extract '家庭/人物/父亲.md' --start 1 --end 45
 python scripts/memory_context.py verify-source --baseline ef33c98d63b88283e840f5414db154eb9118c4e4
 python -m unittest discover -s scripts -p 'test_memory_context.py' -v
 ```
 
-`search` 支持 `--limit`、`--context`、`--max-chars` 与 `--prefix`；`extract` 支持行范围及 `--max-chars`。跨目录调用时，全局 `--root` 参数写在子命令之前。超出预算的提取明确标记截断，不把片段当作全部内容。
+`search` 支持 `--limit`、`--context`、`--max-chars` 与 `--prefix`；`extract` 支持行范围及 `--max-chars`。`person`只按普通人物页明确声明的姓名/别名或文件名精确匹配，返回出处路径、字段行号与哈希，重名逐路径保留，可用`--path`选定来源；不模糊合并刘逸凡与刘弈帆，不从正文共现推断身份关系。跨目录调用时，全局 `--root` 参数写在子命令之前。超出预算的提取明确标记截断，不把片段当作全部内容。
 
 `index` 仅建立本地派生缓存，SQLite 文件位于 Git 本地元数据目录，不作为事实文件提交。提交改变、索引成员变化或源字节变化后，搜索会拒绝旧缓存，按需重新运行 `index`。这些命令不调用网络，也不将检索结果发布给外部服务。
 
