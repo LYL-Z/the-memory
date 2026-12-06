@@ -23,6 +23,7 @@ EXCLUDED_TOP = {".git", "scripts", "tools", "tmp", "node_modules", "__pycache__"
                 "本地私密原件", "私人资料", "隐私", "问卷回收", "正式成文", "百万长文写作", "长篇创作", "写作体系"}
 MAX_BYTES = 4_000_000
 SCHEMA = "1"
+PERSON_FIELDS = {"name", "姓名", "aliases", "别名", "昵称", "微信昵称", "微信账号昵称", "原图异写", "曾用名"}
 
 
 @contextmanager
@@ -222,6 +223,90 @@ def search(root: Path, query: str, limit: int, context: int, max_chars: int, pre
                 "results": results}
 
 
+def flat_names(value: str) -> list[str]:
+    """Read flat source declarations only; never infer aliases from prose."""
+    value = value.strip()
+    if not value or value.startswith(("|", ">", "{")):
+        return []
+    if value.startswith("["):
+        if not value.endswith("]"):
+            return []
+        inside = value[1:-1].strip()
+        scalar = r'''(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|[^,\[\]{}]+)'''
+        if not inside or not re.fullmatch(scalar + r"(?:\s*,\s*" + scalar + r")*", inside):
+            return []
+        parts = [match[1] for match in re.finditer(r"\s*(" + scalar + r")\s*(?:,|$)", inside)]
+    else:
+        parts = [value]
+    names = []
+    for part in parts:
+        part = part.strip()
+        if part.startswith('"') and part.endswith('"'):
+            try:
+                part = json.loads(part)
+            except ValueError:
+                continue
+        elif part.startswith("'") and part.endswith("'"):
+            part = part[1:-1].replace("''", "'")
+        else:
+            part = part.split(" #", 1)[0].strip()
+        if isinstance(part, str) and part and "\n" not in part:
+            names.append(part)
+    return names
+
+
+def declared_person_names(rel: str, body: str) -> list[tuple[str, int | None, str]]:
+    """Return exact declared tokens and their location on an ordinary person page."""
+    if "人物" not in PurePosixPath(rel).parts:
+        return []
+    found = [("filename", None, PurePosixPath(rel).stem)]
+    lines = body.lstrip("\ufeff").splitlines()
+    if not lines or lines[0] != "---" or "---" not in lines[1:]:
+        return found
+    active = None
+    for number, line in enumerate(lines[1:], 2):
+        if line == "---":
+            break
+        if line[:1].isspace():
+            match = re.fullmatch(r"\s+-\s+(.+)", line)
+            if active and match:
+                found.extend((active, number, name) for name in flat_names(match[1]))
+            continue
+        key, sep, value = line.partition(":")
+        active = key if sep and key in PERSON_FIELDS and not value.strip() else None
+        if sep and key in PERSON_FIELDS and value.strip():
+            found.extend((key, number, name) for name in flat_names(value))
+    return found
+
+
+def person(root: Path, query: str, limit: int = 8, selected_path: str = "") -> dict:
+    """Find candidate source paths, not a merged or newly inferred person entity."""
+    if not query.strip() or query != query.strip() or len(query) > 200 or "\n" in query or not 1 <= limit <= 30:
+        raise ValueError("invalid exact person query or output limit")
+    if selected_path:
+        source_path(root, selected_path)
+        if not eligible(selected_path):
+            raise ValueError("selected person source is excluded from ordinary retrieval")
+    with closing(open_fresh_index(root)) as db:
+        matches = []
+        for rel, oid, digest, hint, body in db.execute("select path, git_blob, sha256, origin_hint, body from documents order by path"):
+            if selected_path and rel != selected_path:
+                continue
+            evidence = [{"field": field, "line": line, "matched_token": token}
+                        for field, line, token in declared_person_names(rel, body) if token == query]
+            if evidence:
+                matches.append({"path": rel, "git_blob_sha1": oid, "source_sha256": digest,
+                                "origin_hint": hint, "matching_declarations": evidence,
+                                "verification": "identity_and_alias_truth_not_inferred"})
+        return {"source_commit": git(root, "rev-parse", "HEAD").decode().strip(),
+                "query": query, "match_mode": "exact_declared_token_or_person_filename",
+                "matched_candidate_paths": len(matches), "returned_candidate_paths": min(limit, len(matches)),
+                "ambiguous_candidate_paths": len(matches) > 1, "selected_source_path": selected_path or None,
+                "identity_merge_performed": False, "semantic_close_read": False,
+                "scope": "internal source navigation only; no relation, alias chain or publication permission inferred",
+                "results": matches[:limit]}
+
+
 def extract(root: Path, rel: str, start: int, end: int, max_chars: int) -> dict:
     entries = tracked(root)
     if rel not in entries or not eligible(rel):
@@ -268,6 +353,10 @@ def main(argv=None) -> int:
     p.add_argument("--context", type=int, default=2)
     p.add_argument("--max-chars", type=int, default=12000)
     p.add_argument("--prefix", default="")
+    p = commands.add_parser("person", help="exact name/declared-alias source lookup; never merge identities")
+    p.add_argument("name")
+    p.add_argument("--limit", type=int, default=8)
+    p.add_argument("--path", default="", help="select one ordinary source path when several candidates match")
     p = commands.add_parser("extract")
     p.add_argument("path")
     p.add_argument("--start", type=int, default=1)
@@ -282,6 +371,8 @@ def main(argv=None) -> int:
             result = build_index(root)
         elif args.command == "search":
             result = search(root, args.query, args.limit, args.context, args.max_chars, args.prefix)
+        elif args.command == "person":
+            result = person(root, args.name, args.limit, args.path)
         elif args.command == "extract":
             result = extract(root, args.path, args.start, args.end, args.max_chars)
         else:
